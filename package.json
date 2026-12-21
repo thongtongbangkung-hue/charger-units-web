@@ -1,0 +1,7 @@
+{
+  "name": "charger-units-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "เว็บเก็บหน่วยไฟตู้ชาร์จ (สถานีสลับแบต) — static + Vercel functions (Anthropic OCR) + Supabase"
+}
