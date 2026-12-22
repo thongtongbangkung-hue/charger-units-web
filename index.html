@@ -483,17 +483,19 @@ function analyze(records, moves){
     }
     for(const c of clusters){
       const ms=c.m.map(x=>x.r);
-      const startSoc=Math.min(...ms.map(r=>r.startSoc).filter(v=>v!=null).concat([Infinity]));
-      const endSoc=Math.max(...ms.map(r=>r.endSoc).filter(v=>v!=null).concat([-Infinity]));
-      const kwh=round2(ms.reduce((s,r)=>s+(r.kwh||0),0));
+      const ch=ms.filter(r=>(+r.kwh||0)>0);  // แถวที่ชาร์จจริง — ตัดแถว error (0.00 / Start SOC 0 / stop 131 = เสียบแล้วชาร์จไม่ออก)
+      if(ch.length===0) continue;            // คลัสเตอร์ที่มีแต่แถว error = ไม่ใช่การชาร์จ ข้ามไป
+      const startSoc=Math.min(...ch.map(r=>r.startSoc).filter(v=>v!=null).concat([Infinity]));
+      const endSoc=Math.max(...ch.map(r=>r.endSoc).filter(v=>v!=null).concat([-Infinity]));
+      const kwh=round2(ch.reduce((s,r)=>s+(+r.kwh||0),0));
       const stops=[...new Set(ms.map(r=>r.stopReason).filter(Boolean))];
       sessions.push({
         tu:+tu, shift:ms[0].shift, date:ms[0].date,
-        startTime:ms[0].startTime, startMin:c.startMin, endMin:c.endMax,
+        startTime:ch[0].startTime, startMin:c.startMin, endMin:c.endMax,
         startSoc:isFinite(startSoc)?startSoc:null,
         endSoc:isFinite(endSoc)?endSoc:null,
         kwh, plugs:ms.map(r=>({plug:r.plug,kwh:r.kwh,endTime:r.endTime,endSoc:r.endSoc,stop:r.stopReason,id:r._id,photoId:r.photoId})),
-        stops, sid:tu+"|"+c.startMin, nGuns:new Set(ms.map(r=>r.plug)).size
+        stops, sid:tu+"|"+c.startMin, nGuns:new Set(ch.map(r=>r.plug)).size, fails:ms.length-ch.length
       });
     }
   }
