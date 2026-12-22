@@ -465,29 +465,38 @@ async function loadOnce(date){
    กลไกวิเคราะห์ (pure) — จับคู่2หัว → ร้อยเชน → ตรวจ
    ============================================================ */
 function analyze(records, moves){
-  // 1) จับคู่ 2 หัว: group ตาม tu+startTime (แบตก้อนเดียว 1 แท่น เสียบ 2 หัว)
-  const byPair={};
-  for(const r of records){
-    const k=r.tu+"|"+r.startTime+"|"+(r.startSoc==null?"?":r.startSoc);
-    (byPair[k]=byPair[k]||[]).push(r);
+  // 1) จับคู่หัว 1+2: รวม record บน "ตู้เดียวกันที่ช่วงเวลาทับซ้อนกัน" = รถคันเดียวใช้ 2 หัวพร้อมกัน
+  //    (ไม่ต้องเริ่มตรงเป๊ะ — เผื่อหัว 2 เสียบช้ากว่า/ขัดข้อง เริ่มคนละเวลา-คนละ SOC) ; หัวเดียว = หัวชาร์จเสีย
+  const GUN_TOL=2; // นาที เผื่อหัว 2 เริ่มช้ากว่าหัว 1 เล็กน้อย
+  const byTu={};
+  for(const r of records){ (byTu[r.tu]=byTu[r.tu]||[]).push(r); }
+  let sessions=[];
+  for(const tu in byTu){
+    let rows=byTu[tu].map(r=>({r, sMin:timeToMin(r.startTime), eMin:timeToMin(r.endTime)}));
+    rows.forEach(x=>{ if(x.eMin==null||x.eMin<x.sMin) x.eMin=x.sMin; });
+    rows.sort((a,b)=> (a.sMin??0)-(b.sMin??0));
+    let cur=null; const clusters=[];
+    for(const x of rows){
+      if(cur && x.sMin!=null && cur.endMax!=null && x.sMin <= cur.endMax + GUN_TOL){
+        cur.m.push(x); cur.endMax=Math.max(cur.endMax, x.eMin);
+      } else { cur={m:[x], startMin:x.sMin, endMax:x.eMin}; clusters.push(cur); }
+    }
+    for(const c of clusters){
+      const ms=c.m.map(x=>x.r);
+      const startSoc=Math.min(...ms.map(r=>r.startSoc).filter(v=>v!=null).concat([Infinity]));
+      const endSoc=Math.max(...ms.map(r=>r.endSoc).filter(v=>v!=null).concat([-Infinity]));
+      const kwh=round2(ms.reduce((s,r)=>s+(r.kwh||0),0));
+      const stops=[...new Set(ms.map(r=>r.stopReason).filter(Boolean))];
+      sessions.push({
+        tu:+tu, shift:ms[0].shift, date:ms[0].date,
+        startTime:ms[0].startTime, startMin:c.startMin, endMin:c.endMax,
+        startSoc:isFinite(startSoc)?startSoc:null,
+        endSoc:isFinite(endSoc)?endSoc:null,
+        kwh, plugs:ms.map(r=>({plug:r.plug,kwh:r.kwh,endTime:r.endTime,endSoc:r.endSoc,stop:r.stopReason,id:r._id,photoId:r.photoId})),
+        stops, sid:tu+"|"+c.startMin, nGuns:new Set(ms.map(r=>r.plug)).size
+      });
+    }
   }
-  let sessions=Object.keys(byPair).map(k=>{
-    const rs=byPair[k];
-    const startMin=timeToMin(rs[0].startTime);
-    const endMin=Math.max(...rs.map(r=>timeToMin(r.endTime)??startMin));
-    const startSoc=Math.min(...rs.map(r=>r.startSoc).filter(v=>v!=null).concat([rs[0].startSoc??100]));
-    const endSoc=Math.max(...rs.map(r=>r.endSoc).filter(v=>v!=null).concat([0]));
-    const kwh=round2(rs.reduce((s,r)=>s+(r.kwh||0),0));
-    const stops=[...new Set(rs.map(r=>r.stopReason).filter(Boolean))];
-    return {
-      tu:rs[0].tu, shift:rs[0].shift, date:rs[0].date,
-      startTime:rs[0].startTime, startMin, endMin,
-      startSoc:isFinite(startSoc)?startSoc:rs[0].startSoc,
-      endSoc:isFinite(endSoc)&&endSoc>0?endSoc:(rs[0].endSoc??null),
-      kwh, plugs:rs.map(r=>({plug:r.plug,kwh:r.kwh,endTime:r.endTime,endSoc:r.endSoc,stop:r.stopReason,id:r._id,photoId:r.photoId})),
-      stops, sid:k
-    };
-  });
   sessions.sort((a,b)=> (a.startMin??0)-(b.startMin??0) || a.tu-b.tu);
 
   // 2) ร้อยเชน: ต่อเมื่อ endSoc(ก่อน)=startSoc(ถัดไป), เวลา>=, ชิ้นก่อน "ถูกตัด" (endSoc<100)
@@ -542,12 +551,16 @@ function analyze(records, moves){
     else if(c.ratio<lo) c.flags.push("kWh น้อยกว่าที่ควร ("+Math.round(c.ratio*100)+"%)");
     else if(c.ratio>hi) c.flags.push("kWh มากกว่าที่ควร ("+Math.round(c.ratio*100)+"%)");
     if(c.crossBay && c.crossSuspect) c.flags.push("สงสัยย้ายแท่น (รอยืนยัน)");
-    // สี: แดง=ตัวเลขผิดปกติ/ตรวจไม่ได้, เหลือง=ยังไม่ครบ/รอยืนยันย้ายแท่น, เขียว=ปกติ
+    const guns=new Set(); c.sessions.forEach(s=>(s.plugs||[]).forEach(p=>guns.add(p.plug)));
+    c.nGuns=guns.size;
+    if(c.nGuns<2) c.flags.push("หัวเดียว (ตรวจหัวชาร์จ/แม่เหล็ก?)");
+    // สี: แดง=ตัวเลขผิดปกติ/ตรวจไม่ได้, เหลือง=ยังไม่ครบ/รอยืนยันย้ายแท่น/หัวเดียว, เขียว=ปกติ
     let color="g";
     if(c.ratio==null) color="r";
     else if(c.ratio<lo || c.ratio>hi) color="r";
     if(color==="g" && (c.endSoc==null || c.endSoc<100)) color="y";
     if(color==="g" && c.crossBay && c.crossSuspect) color="y";
+    if(color==="g" && c.nGuns<2) color="y";
     c.color=color;
     c.chargeKey = keySan([c.date,c.tu,c.sessions[0].startTime,c.startSoc].join("_"));
   }
