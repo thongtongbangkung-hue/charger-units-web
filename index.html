@@ -132,6 +132,7 @@
         <button class="btn" id="btnCam" disabled>📷 ถ่ายสด</button>
         <button class="btn sec" id="btnLib" disabled>🖼️ เลือกจากอัลบั้ม</button>
       </div>
+      <div id="confirmUpload"></div>
       <div id="upStatus" style="margin-top:10px"></div>
       <div id="photoResults"></div>
       <div id="storeMeter" class="muted" style="margin-top:10px;font-size:12px"></div>
@@ -494,7 +495,7 @@ function analyze(records, moves){
         startTime:ch[0].startTime, startMin:c.startMin, endMin:c.endMax,
         startSoc:isFinite(startSoc)?startSoc:null,
         endSoc:isFinite(endSoc)?endSoc:null,
-        kwh, plugs:ms.map(r=>({plug:r.plug,kwh:r.kwh,endTime:r.endTime,endSoc:r.endSoc,stop:r.stopReason,id:r._id,photoId:r.photoId})),
+        kwh, plugs:ms.map(r=>({plug:r.plug,kwh:r.kwh,endTime:r.endTime,endSoc:r.endSoc,stop:r.stopReason,id:r._id,photoId:r.photoId,cab:r.cab})),
         stops, sid:tu+"|"+c.startMin, nGuns:new Set(ch.map(r=>r.plug)).size, fails:ms.length-ch.length
       });
     }
@@ -556,6 +557,9 @@ function analyze(records, moves){
     const guns=new Set(); c.sessions.forEach(s=>(s.plugs||[]).forEach(p=>guns.add(p.plug)));
     c.nGuns=guns.size;
     if(c.nGuns<2) c.flags.push("หัวเดียว (ตรวจหัวชาร์จ/แม่เหล็ก?)");
+    const cabs=[...new Set(c.sessions.flatMap(s=>(s.plugs||[]).map(p=>p.cab)).filter(v=>v!=null&&v!==""&&(+v)!==(+c.tu)))];
+    if(cabs.length) c.flags.push("⚠️ ตู้ไม่ตรง — รูปเป็น NO."+cabs.join("/"));
+    c.cabMismatch=cabs.length>0;
     // สี: แดง=ตัวเลขผิดปกติ/ตรวจไม่ได้, เหลือง=ยังไม่ครบ/รอยืนยันย้ายแท่น/หัวเดียว, เขียว=ปกติ
     let color="g";
     if(c.ratio==null) color="r";
@@ -563,6 +567,7 @@ function analyze(records, moves){
     if(color==="g" && (c.endSoc==null || c.endSoc<100)) color="y";
     if(color==="g" && c.crossBay && c.crossSuspect) color="y";
     if(color==="g" && c.nGuns<2) color="y";
+    if(c.cabMismatch) color="r";
     c.color=color;
     c.chargeKey = keySan([c.date,c.tu,c.sessions[0].startTime,c.startSoc].join("_"));
   }
@@ -939,8 +944,33 @@ $("#btnDelShift").onclick=()=>deletePhotos({date:state.logDate,shift:state.logSh
 $("#btnDelDay").onclick=()=>deletePhotos({date:state.reviewDate},`ทั้งวัน ${state.reviewDate}`);
 $("#btnCam").onclick=()=>$("#fileCam").click();
 $("#btnLib").onclick=()=>$("#fileLib").click();
-$("#fileCam").onchange=e=>{const fs=e.target.files;if(fs&&fs.length)handleFiles(fs);e.target.value="";};
-$("#fileLib").onchange=e=>{const fs=e.target.files;if(fs&&fs.length)handleFiles(fs);e.target.value="";};
+$("#fileCam").onchange=e=>{const fs=e.target.files;if(fs&&fs.length)prepareUpload([...fs]);e.target.value="";};
+$("#fileLib").onchange=e=>{const fs=e.target.files;if(fs&&fs.length)prepareUpload([...fs]);e.target.value="";};
+
+/* ยืนยันเลข NO. ก่อนบันทึก (กันอัปผิดตู้) */
+function prepareUpload(files){
+  if(!state.tu||!state.shift){toast("เลือกตู้และกะก่อน");return;}
+  const box=$("#confirmUpload"); box.innerHTML="";
+  const card=document.createElement("div");
+  card.className="card"; card.style.cssText="margin-top:10px;border:2px solid var(--yellow);background:var(--yellowbg)";
+  const warn=document.createElement("div");
+  warn.style.cssText="font-weight:700;color:#fbbf24;font-size:15px";
+  warn.textContent=`⚠️ ตรวจก่อนบันทึก: ทุกรูปต้องเป็น "ตู้ ${state.tu}"`;
+  const sub=document.createElement("div");
+  sub.className="muted"; sub.style.cssText="font-size:13px;margin:4px 0 8px";
+  sub.textContent=`ดูเลข NO. บนตู้ในรูปให้ตรงกับ ตู้ ${state.tu} · กะ${state.shift} · ${state.date} (${files.length} รูป)`;
+  const strip=document.createElement("div"); strip.className="thumbs";
+  files.forEach(f=>{const im=document.createElement("img");try{im.src=URL.createObjectURL(f);}catch(e){}strip.appendChild(im);});
+  const row=document.createElement("div"); row.className="row"; row.style.cssText="gap:8px;margin-top:10px";
+  const ok=document.createElement("button"); ok.className="btn"; ok.textContent=`✅ ยืนยัน เป็นตู้ ${state.tu} — อัปเลย`;
+  const no=document.createElement("button"); no.className="btn sec"; no.textContent="ยกเลิก"; no.style.flex="0 0 auto";
+  ok.onclick=()=>{ box.innerHTML=""; handleFiles(files); };
+  no.onclick=()=>{ box.innerHTML=""; };
+  row.appendChild(ok); row.appendChild(no);
+  card.appendChild(warn); card.appendChild(sub); card.appendChild(strip); card.appendChild(row);
+  box.appendChild(card);
+  box.scrollIntoView({behavior:"smooth",block:"nearest"});
+}
 $("#dateReview").value=state.reviewDate;
 $("#dateReview").onchange=e=>{state.reviewDate=e.target.value;state.sel=null;subDate(state.reviewDate);renderAll();};
 $("#btnExport").onclick=doExport;
