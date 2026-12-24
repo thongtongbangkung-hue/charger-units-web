@@ -9,7 +9,13 @@
     --bg:#0f172a; --panel:#111c33; --panel2:#17233f; --line:#243352;
     --txt:#e8eef9; --mut:#93a4c4; --acc:#3b82f6; --acc2:#1d4ed8;
     --green:#16a34a; --greenbg:#0f2a1c; --yellow:#d97706; --yellowbg:#2a2110; --red:#dc2626; --redbg:#2a1414;
-    --chip:#1e2b49;
+    --chip:#1e2b49; --headbg:#0f172a; --inp:#0c1730;
+  }
+  body.light{
+    --bg:#eef2f8; --panel:#ffffff; --panel2:#f4f7fc; --line:#d6deea;
+    --txt:#0f1d33; --mut:#5b6b86; --acc:#2563eb; --acc2:#1d4ed8;
+    --green:#15803d; --greenbg:#e7f6ec; --yellow:#b45309; --yellowbg:#fdf3e3; --red:#dc2626; --redbg:#fdeaea;
+    --chip:#e6ecf6; --headbg:#ffffff; --inp:#ffffff;
   }
   *{box-sizing:border-box}
   html,body{margin:0;background:var(--bg);color:var(--txt);
@@ -18,7 +24,7 @@
   h1,h2,h3{margin:0 0 .4em}
   button{font-family:inherit;font-size:15px;cursor:pointer}
   .wrap{max-width:1000px;margin:0 auto;padding:0 12px 80px}
-  header.top{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,#0f172a,#0f172aee);
+  header.top{position:sticky;top:0;z-index:20;background:var(--headbg);
     padding:10px 0 8px;border-bottom:1px solid var(--line)}
   .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px}
   .brand .dot{width:10px;height:10px;border-radius:50%;background:var(--acc)}
@@ -36,7 +42,7 @@
   .seg button{flex:1;padding:11px 0;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--txt);font-weight:600}
   .seg button.on{background:var(--acc);border-color:var(--acc);color:#fff}
   input[type=date],input[type=text],input[type=number],select,textarea{
-    width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:#0c1730;color:var(--txt);font-size:15px}
+    width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--inp);color:var(--txt);font-size:15px}
   .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;
     padding:14px;border-radius:12px;border:none;background:var(--acc);color:#fff;font-weight:700;font-size:16px}
   .btn.sec{background:var(--panel2);border:1px solid var(--line);color:var(--txt)}
@@ -97,11 +103,15 @@
 </div>
 <div class="wrap">
   <header class="top">
-    <div class="brand"><span class="dot"></span> เก็บหน่วยไฟ ตู้ชาร์จ <span class="chip">สถานีสลับแบต</span></div>
+    <div class="row space">
+      <div class="brand"><span class="dot"></span> เก็บหน่วยไฟ ตู้ชาร์จ <span class="chip">สถานีสลับแบต</span></div>
+      <button id="btnTheme" class="mini" title="สลับธีม" style="flex:0 0 auto">🌙</button>
+    </div>
     <div class="tabs">
-      <button id="tabUpload" class="on">📷 อัปรูป</button>
-      <button id="tabReview">✅ ตรวจสอบ</button>
+      <button id="tabUpload" class="on">📷 อัป</button>
+      <button id="tabReview">✅ ตรวจ</button>
       <button id="tabLog">📒 Record</button>
+      <button id="tabPhotos">📁 รูป</button>
     </div>
   </header>
 
@@ -199,6 +209,26 @@
       <div id="logBody"></div>
     </div>
   </section>
+
+  <!-- ===================== PHOTOS / DOWNLOAD ===================== -->
+  <section id="viewPhotos" class="hide">
+    <div class="card">
+      <div class="row space">
+        <h2 style="margin:0">รูปตามตู้/กะ — ดาวน์โหลดรวม</h2>
+        <input type="date" id="datePhotos" style="width:auto">
+      </div>
+      <div class="seg" id="photoShift" style="margin-top:8px">
+        <button data-v="ดึก" class="on">กะดึก</button>
+        <button data-v="เช้า">กะเช้า</button>
+        <button data-v="บ่าย">กะบ่าย</button>
+      </div>
+      <div class="row space" style="margin-top:10px">
+        <div class="muted" style="font-size:13px"><span id="photoCount">0</span> รูปในกะนี้</div>
+        <button class="mini" id="btnDlShift">⬇︎ ดาวน์โหลดทั้งกะ (zip)</button>
+      </div>
+      <div id="photoBody"></div>
+    </div>
+  </section>
 </div>
 
 <!-- move dialog -->
@@ -238,6 +268,7 @@
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script>
 /* ============================================================
    เก็บหน่วยไฟ ตู้ชาร์จ — สถานีสลับแบต (Vercel + Supabase + Anthropic OCR)
@@ -343,7 +374,7 @@ function showBanner(where,type,msg){const s=$(where);if(!s)return;const b=docume
 /* ---------- state ---------- */
 const state={ tu:null, shift:null, date:todayStr(),
   reviewDate:todayStr(), sel:null,
-  logDate:todayStr(), logShift:"ดึก", activeDate:todayStr(), role:null,
+  logDate:todayStr(), logShift:"ดึก", photoDate:todayStr(), photoShift:"ดึก", activeDate:todayStr(), role:null,
   recordsByDate:{}, photosByDate:{}, photosById:{}, movesByDate:{}, confById:{},
   unsub:null, unsubR:null, unsubM:null, unsubC:null, unsubP:null };
 
@@ -577,7 +608,47 @@ function analyze(records, moves){
 /* ============================================================
    RENDER
    ============================================================ */
-function renderAll(){ renderCoverage(); renderGrid(); renderDetail(); renderLog(); }
+function renderAll(){ renderCoverage(); renderGrid(); renderDetail(); renderLog(); renderPhotos(); }
+
+/* ----- PHOTOS view: ไล่ดู + ดาวน์โหลดรวมเป็น zip ----- */
+function renderPhotos(){
+  const body=$("#photoBody"); if(!body) return;
+  const date=state.photoDate, shift=state.photoShift;
+  const ph=(state.photosByDate[date]||[]).filter(p=>p.shift===shift);
+  $("#photoCount").textContent=ph.length;
+  if(!ph.length){ body.innerHTML='<p class="muted" style="margin-top:12px">ยังไม่มีรูปในกะนี้</p>'; return; }
+  const byTu={}; ph.forEach(p=>{(byTu[p.tu]=byTu[p.tu]||[]).push(p);});
+  body.innerHTML="";
+  Object.keys(byTu).map(Number).sort((a,b)=>a-b).forEach(tu=>{
+    const list=byTu[tu];
+    const wrap=document.createElement("div"); wrap.style.cssText="border-top:1px solid var(--line);padding-top:10px;margin-top:10px";
+    const hd=document.createElement("div"); hd.className="row space";
+    const h=document.createElement("div"); h.innerHTML=`<b>ตู้ ${tu}</b> <span class="muted" style="font-size:12px">${list.length} รูป</span>`;
+    const dl=document.createElement("button"); dl.className="mini"; dl.textContent="⬇︎ โหลดตู้นี้";
+    dl.onclick=()=>zipPhotos(list, `รูป_ตู้${tu}_กะ${shift}_${date}`, dl);
+    hd.appendChild(h); hd.appendChild(dl); wrap.appendChild(hd);
+    const strip=document.createElement("div"); strip.className="thumbs"; strip.style.marginTop="8px";
+    list.forEach(p=>{const u=(p.url||("/_blob/"+p.assetId));const im=document.createElement("img");im.loading="lazy";im.src=u;
+      im.onclick=()=>{$("#imgBig").src=u;$("#imgDlg").showModal();};strip.appendChild(im);});
+    wrap.appendChild(strip); body.appendChild(wrap);
+  });
+}
+async function zipPhotos(list, name, btn){
+  if(typeof JSZip==="undefined"){ toast("โหลดตัวบีบ zip ไม่ได้ ลองรีเฟรช"); return; }
+  const old=btn?btn.textContent:""; if(btn){btn.disabled=true;btn.textContent="กำลังโหลด…";}
+  try{
+    const zip=new JSZip(); let n=0;
+    for(const p of list){
+      const u=p.url||("/_blob/"+p.assetId); if(!u) continue;
+      try{ const b=await (await fetch(u)).blob(); n++; zip.file(`${String(n).padStart(2,"0")}_${(p.assetId||("img"+n)).split("/").pop()}`, b); }catch(e){}
+    }
+    const blob=await zip.generateAsync({type:"blob"});
+    const fname=name.replace(/[^0-9A-Za-z\u0E00-\u0E7F_-]+/g,"-")+".zip";
+    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=fname; a.click();
+    toast(`ดาวน์โหลด ${n} รูป`);
+  }catch(e){ toast("สร้าง zip ไม่สำเร็จ"); }
+  finally{ if(btn){btn.disabled=false;btn.textContent=old;} }
+}
 
 /* ----- LOGBOOK view ----- */
 function logCharges(date,shift){
@@ -927,15 +998,27 @@ function switchTab(which){
   $("#tabUpload").classList.toggle("on",which==="up");
   $("#tabReview").classList.toggle("on",which==="rev");
   $("#tabLog").classList.toggle("on",which==="log");
+  $("#tabPhotos").classList.toggle("on",which==="photos");
   $("#viewUpload").classList.toggle("hide",which!=="up");
   $("#viewReview").classList.toggle("hide",which!=="rev");
   $("#viewLog").classList.toggle("hide",which!=="log");
+  $("#viewPhotos").classList.toggle("hide",which!=="photos");
   if(which==="rev") subDate(state.reviewDate);
   if(which==="log") subDate(state.logDate);
+  if(which==="photos") subDate(state.photoDate);
 }
 $("#tabUpload").onclick=()=>switchTab("up");
 $("#tabReview").onclick=()=>switchTab("rev");
 $("#tabLog").onclick=()=>switchTab("log");
+$("#tabPhotos").onclick=()=>switchTab("photos");
+$("#datePhotos").value=state.photoDate;
+$("#datePhotos").onchange=e=>{state.photoDate=e.target.value;subDate(state.photoDate);renderPhotos();};
+$$("#photoShift button").forEach(b=>b.onclick=()=>{state.photoShift=b.dataset.v;[...b.parentNode.children].forEach(x=>x.classList.remove("on"));b.classList.add("on");renderPhotos();});
+$("#btnDlShift").onclick=()=>{const date=state.photoDate,shift=state.photoShift;const ph=(state.photosByDate[date]||[]).filter(p=>p.shift===shift);if(!ph.length){toast("ไม่มีรูป");return;}zipPhotos(ph,`รูป_กะ${shift}_${date}`,$("#btnDlShift"));};
+/* ธีมมืด/สว่าง */
+function applyTheme(t){ document.body.classList.toggle("light",t==="light"); const b=$("#btnTheme"); if(b) b.textContent=(t==="light")?"☀️":"🌙"; }
+(function(){ let t="dark"; try{ t=localStorage.getItem("cu_theme")||"dark"; }catch(e){} applyTheme(t); })();
+$("#btnTheme").onclick=()=>{ const light=!document.body.classList.contains("light"); applyTheme(light?"light":"dark"); try{ localStorage.setItem("cu_theme",light?"light":"dark"); }catch(e){} };
 $("#dateLog").value=state.logDate;
 $("#dateLog").onchange=e=>{state.logDate=e.target.value;subDate(state.logDate);renderLog();};
 $$("#logShift button").forEach(b=>b.onclick=()=>{state.logShift=b.dataset.v;[...b.parentNode.children].forEach(x=>x.classList.remove("on"));b.classList.add("on");renderLog();});
