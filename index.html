@@ -503,12 +503,15 @@ function analyze(records, moves){
   // 0) ตู้จริง = เลข NO. บนตู้ (r.cab) ; อ่านไม่ออกค่อย fallback เป็นโฟลเดอร์ที่อัป (r.tu)
   const hasNo=r=>(r.cab!=null && r.cab!=="" && isFinite(+r.cab));
   const resolveCab=r=> hasNo(r) ? +r.cab : (+r.tu);
-  // 1) ตัดจอซ้ำ: จอเดียวกันถูกอัปหลายโฟลเดอร์ → เนื้อหาเหมือนกัน นับครั้งเดียว (คีย์ด้วยตู้จริง)
-  const seen=new Set(); const uniq=[];
+  // 1) ตัดซ้ำกันเบิ้ลหน่วย: "ตู้จริง + หัว + วันที่ + เวลาเริ่ม" = การชาร์จครั้งเดียวแน่นอน
+  //    (กันทั้งอัปจอเดียวซ้ำหลายรอบ/หลายโฟลเดอร์ และ OCR อ่าน kWh เพี้ยนเล็กน้อย — เก็บแถวที่ kWh มากสุด = อ่านครบสุด)
+  const best=new Map();
   for(const r of records){
-    const k=[r.date,resolveCab(r),r.plug,r.startTime,r.startSoc,r.endTime,r.endSoc,r.kwh].join("|");
-    if(seen.has(k)) continue; seen.add(k); uniq.push(r);
+    const k=[r.date,resolveCab(r),r.plug,r.startTime].join("|");
+    const ex=best.get(k);
+    if(!ex || (+r.kwh||0) > (+ex.kwh||0)) best.set(k, r);
   }
+  const uniq=[...best.values()];
   // 2) จับคู่หัว 1+2 : รวม record บน "ตู้จริงเดียวกันที่ช่วงเวลาทับซ้อนกัน"
   const byCab={};
   for(const r of uniq){ const cb=resolveCab(r); (byCab[cb]=byCab[cb]||[]).push(r); }
