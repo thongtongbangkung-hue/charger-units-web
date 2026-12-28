@@ -41,6 +41,8 @@
   .seg{display:flex;gap:8px}
   .seg button{flex:1;padding:11px 0;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--txt);font-weight:600}
   .seg button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+  #logCab{flex-wrap:wrap}
+  #logCab button{flex:0 1 auto;min-width:62px;padding:9px 12px}
   input[type=date],input[type=text],input[type=number],select,textarea{
     width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--inp);color:var(--txt);font-size:15px}
   .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;
@@ -105,7 +107,10 @@
   <header class="top">
     <div class="row space">
       <div class="brand"><span class="dot"></span> เก็บหน่วยไฟ ตู้ชาร์จ <span class="chip">สถานีสลับแบต</span></div>
-      <button id="btnTheme" class="mini" title="สลับธีม" style="flex:0 0 auto">🌙</button>
+      <div class="row" style="gap:6px;flex:0 0 auto">
+        <button id="btnLock" class="mini" title="โหมดผู้ตรวจ (แก้ไข/ลบ)" style="flex:0 0 auto">🔒</button>
+        <button id="btnTheme" class="mini" title="สลับธีม" style="flex:0 0 auto">🌙</button>
+      </div>
     </div>
     <div class="tabs">
       <button id="tabUpload" class="on">📷 อัป</button>
@@ -198,6 +203,8 @@
         <button data-v="เช้า">กะเช้า</button>
         <button data-v="บ่าย">กะบ่าย</button>
       </div>
+      <div class="muted" style="font-size:12px;margin:10px 0 4px">เลือกดูแยกตู้</div>
+      <div class="seg wrap" id="logCab" style="flex-wrap:wrap"></div>
       <div class="row space" style="margin-top:12px">
         <div><div class="muted" style="font-size:12px">รวมกะนี้</div><div class="tot"><span id="logKwh">0</span> <span class="muted" style="font-size:13px">kWh</span> · <span id="logCount">0</span> ก้อน</div></div>
         <div class="row" style="gap:6px">
@@ -256,6 +263,19 @@
     <div class="dh" id="cfTitle">ยืนยัน</div>
     <div class="db" id="cfBody"></div>
     <div class="df"><button value="cancel" class="btn sec">ยกเลิก</button><button value="ok" class="btn" style="background:var(--red)" id="cfOk">ลบ</button></div>
+  </form>
+</dialog>
+
+<!-- PIN ผู้ตรวจ -->
+<dialog id="pinDlg">
+  <form method="dialog">
+    <div class="dh">🔒 โหมดผู้ตรวจ</div>
+    <div class="db">
+      <p class="muted" style="font-size:13px;margin-top:0">ใส่รหัส PIN เพื่อปลดล็อกการ <b>แก้ไข / ยืนยัน / ลบ</b> (พนักงานอัปรูปไม่ต้องใช้)</p>
+      <input type="password" id="pinInput" inputmode="numeric" autocomplete="off" placeholder="รหัส PIN" style="font-size:20px;letter-spacing:4px;text-align:center">
+      <div id="pinErr" style="color:var(--red);font-size:13px;margin-top:6px;display:none">รหัสไม่ถูกต้อง</div>
+    </div>
+    <div class="df"><button value="cancel" class="btn sec">ยกเลิก</button><button value="ok" class="btn" id="pinOk">ปลดล็อก</button></div>
   </form>
 </dialog>
 
@@ -374,7 +394,7 @@ function showBanner(where,type,msg){const s=$(where);if(!s)return;const b=docume
 /* ---------- state ---------- */
 const state={ tu:null, shift:null, date:todayStr(),
   reviewDate:todayStr(), sel:null,
-  logDate:todayStr(), logShift:"ดึก", photoDate:todayStr(), photoShift:"ดึก", activeDate:todayStr(), role:null,
+  logDate:todayStr(), logShift:"ดึก", logCab:"all", photoDate:todayStr(), photoShift:"ดึก", activeDate:todayStr(), role:null,
   recordsByDate:{}, photosByDate:{}, photosById:{}, movesByDate:{}, confById:{},
   unsub:null, unsubR:null, unsubM:null, unsubC:null, unsubP:null };
 
@@ -670,9 +690,8 @@ async function zipPhotos(list, name, btn){
 
 /* ----- LOGBOOK view ----- */
 function logCharges(date,shift){
-  const recs=(state.recordsByDate[date]||[]);
-  const moves=state.movesByDate[date]||[];
-  return analyze(recs,moves).filter(c=>c.sessions[0].shift===shift)
+  const cab=state.logCab||"all";
+  return analyzeDay(date).filter(c=>c.sessions[0].shift===shift && (cab==="all" || c.sessions[0].tu===cab))
     .sort((a,b)=>(a.startMin??0)-(b.startMin??0));
 }
 function renderLog(){
@@ -713,7 +732,8 @@ async function doLogExport(){
     lines.push([date,shift,minToTime(c.startMin),minToTime(c.endMin),tus,c.startSoc,c.endSoc,c.kwh,c.expected??"",c.ratio!=null?Math.round(c.ratio*100):"",c.crossBay?"ใช่":"",st,'"'+c.flags.join("; ")+'"'].join(","));});
   lines.push("");lines.push(["รวม","","","","","","",round2(tot)].join(","));
   const csv="\uFEFF"+lines.join("\r\n");
-  const fname=`Record_กะ${shift}_${date}.csv`;
+  const cabTag=(state.logCab&&state.logCab!=="all")?`_ตู้${state.logCab}`:"";
+  const fname=`Record_กะ${shift}${cabTag}_${date}.csv`;
   if(DOWNLOADS){try{await DOWNLOADS.save({filename:fname,data:csv});return;}catch(e){}}
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download=fname;a.click();
 }
@@ -724,6 +744,14 @@ function buildPickers(){
   for(let i=1;i<=TU_COUNT;i++){const b=document.createElement("button");b.textContent="ตู้ "+i;b.dataset.v=i;
     b.onclick=()=>{state.tu=i;markOn(tu,b);renderCoverage();};tu.appendChild(b);}
   $$("#shiftPick button").forEach(b=>b.onclick=()=>{state.shift=b.dataset.v;markOn($("#shiftPick"),b);renderCoverage();});
+  // แถบเลือกตู้ในหน้า Record (ทั้งหมด + ตู้1..N)
+  const lc=$("#logCab");
+  if(lc){ lc.innerHTML="";
+    const mk=(label,v)=>{const b=document.createElement("button");b.textContent=label;b.dataset.v=v;if(v===(state.logCab||"all"))b.classList.add("on");
+      b.onclick=()=>{state.logCab=v;markOn(lc,b);renderLog();};return b;};
+    lc.appendChild(mk("ทั้งหมด","all"));
+    for(let i=1;i<=TU_COUNT;i++) lc.appendChild(mk("ตู้ "+i,i));
+  }
   $("#datePick").value=state.date;
   $("#datePick").onchange=e=>{state.date=e.target.value;renderCoverage();};
 }
@@ -839,7 +867,10 @@ async function handleFiles(files){
   refreshStorage();
   const cls=fail?"r":(warn?"y":"g");
   stat.innerHTML=`<span class="pill ${cls}">อัปเสร็จ</span> ${up} รูป${warn?` · ⚠️ ${warn} ควรตรวจ`:""}${fail?` · พลาด ${fail}`:""} — รอประมวลผล`;
-  toast(`อัป ${up} รูปแล้ว รอประมวลผล`);
+  // รีเซ็ตตู้ที่เลือก → บังคับให้กดเลือกตู้ใหม่สำหรับชุดถัดไป (กันลืมเปลี่ยนตู้แล้วอัปทับตู้เดิม)
+  state.tu=null;
+  const tp=$("#tuPick"); if(tp)[...tp.children].forEach(b=>b.classList.remove("on"));
+  toast(`อัป ${up} รูปแล้ว — เลือก "ตู้" ใหม่สำหรับชุดถัดไป`);
   renderCoverage();
 }
 
@@ -939,6 +970,7 @@ function elPill(html){const d=document.createElement("div");d.style.marginTop="6
 function mkBtn(txt,cls){const b=document.createElement("button");b.className=cls;b.textContent=txt;return b;}
 
 async function setConfirm(c,status){
+  if(!(await requireChecker())) return;   // แก้ไข/ยืนยัน = งานผู้ตรวจ ต้องปลดล็อกก่อน
   if(!DB){toast("เชื่อมฐานข้อมูลไม่ได้");return;}
   const path="confirms/"+c.chargeKey;
   try{
@@ -980,6 +1012,7 @@ async function doExport(){
 
 async function approveShift(){
   if(!state.sel){toast("เลือกตู้/กะก่อน");return;}
+  if(!(await requireChecker())) return;   // ปิดยอดกะ = งานผู้ตรวจ
   if(!DB){toast("เชื่อมฐานข้อมูลไม่ได้");return;}
   const {tu,shift}=state.sel;
   try{ await DB.doc("shiftApprovals/"+keySan([state.reviewDate,tu,shift].join("_")))
@@ -996,7 +1029,29 @@ function askConfirm(title,body){
     dlg.addEventListener("close",on); dlg.showModal();
   });
 }
+
+/* ============================================================
+   โหมดผู้ตรวจ (PIN) — ล็อกการแก้ไข/ยืนยัน/ลบ
+   ====> เปลี่ยนรหัส PIN ผู้ตรวจได้ที่บรรทัดล่างนี้ <====
+   ============================================================ */
+const CHECKER_PIN="150746";
+let checkerUnlocked=false;
+function updateLockUI(){ const b=$("#btnLock"); if(!b) return; b.textContent=checkerUnlocked?"🔓":"🔒"; b.title=checkerUnlocked?"ผู้ตรวจ: ปลดล็อกแล้ว (แตะเพื่อล็อก)":"โหมดผู้ตรวจ (แก้ไข/ลบ)"; }
+function askPin(){
+  return new Promise(res=>{
+    const dlg=$("#pinDlg"); if(!dlg) return res(false);
+    const inp=$("#pinInput"), err=$("#pinErr"); inp.value=""; err.style.display="none";
+    const on=()=>{ dlg.removeEventListener("close",on);
+      if(dlg.returnValue==="ok" && inp.value===CHECKER_PIN){ checkerUnlocked=true; updateLockUI(); toast("ปลดล็อกโหมดผู้ตรวจแล้ว"); res(true); }
+      else { if(dlg.returnValue==="ok") toast("รหัส PIN ไม่ถูกต้อง"); res(false); }
+    };
+    dlg.addEventListener("close",on); dlg.showModal(); setTimeout(()=>inp.focus(),50);
+  });
+}
+function requireChecker(){ return checkerUnlocked ? Promise.resolve(true) : askPin(); }
+
 async function deletePhotos(filter,label){
+  if(!(await requireChecker())) return;   // ต้องปลดล็อกผู้ตรวจก่อน (ชั้นที่ 1)
   if(!DB||!ASSETS){toast("เชื่อมระบบไม่ได้ / ต้องมีสิทธิ์แก้ไข");return;}
   let q=DB.collection("photos").where("date","==",filter.date);
   if(filter.shift) q=q.where("shift","==",filter.shift);
@@ -1042,6 +1097,9 @@ $("#btnDlShift").onclick=()=>{const date=state.photoDate,shift=state.photoShift;
 function applyTheme(t){ document.body.classList.toggle("light",t==="light"); const b=$("#btnTheme"); if(b) b.textContent=(t==="light")?"☀️":"🌙"; }
 (function(){ let t="dark"; try{ t=localStorage.getItem("cu_theme")||"dark"; }catch(e){} applyTheme(t); })();
 $("#btnTheme").onclick=()=>{ const light=!document.body.classList.contains("light"); applyTheme(light?"light":"dark"); try{ localStorage.setItem("cu_theme",light?"light":"dark"); }catch(e){} };
+/* ปุ่มล็อก/ปลดล็อกโหมดผู้ตรวจ */
+updateLockUI();
+$("#btnLock").onclick=async()=>{ if(checkerUnlocked){ checkerUnlocked=false; updateLockUI(); toast("ล็อกโหมดผู้ตรวจแล้ว"); } else { await requireChecker(); } };
 $("#dateLog").value=state.logDate;
 $("#dateLog").onchange=e=>{state.logDate=e.target.value;subDate(state.logDate);renderLog();};
 $$("#logShift button").forEach(b=>b.onclick=()=>{state.logShift=b.dataset.v;[...b.parentNode.children].forEach(x=>x.classList.remove("on"));b.classList.add("on");renderLog();});
